@@ -121,7 +121,39 @@ cd PiHole-Unbound
 mkdir -p pihole/etc-pihole pihole/etc-dnsmasq.d logs
 ```
 
-### 3. Configure Timezone (Optional)
+### 3. Create the Shared Docker Network
+
+Pi-hole and the centralized Caddy container share the external Docker network `caddy-proxy`:
+
+```bash
+docker network create caddy-proxy
+```
+
+If Docker reports that the network already exists, continue. Both Compose files use `caddy-proxy` as an external network.
+
+### 4. Create the mkcert Certificates
+
+The centralized Caddy setup uses mkcert certificates. On the Docker host, install mkcert and generate a leaf certificate for the names/IPs clients use:
+
+```bash
+mkdir -p Caddy-Proxy/certs
+cd Caddy-Proxy/certs
+mkcert -install
+mkcert -cert-file lan.pem -key-file lan-key.pem \
+  homelab.local 192.168.1.101
+```
+
+Replace `192.168.1.101` with the Docker host's actual LAN IP and include every hostname/IP used to reach Caddy. Caddy mounts these files as `/certs/lan.pem` and `/certs/lan-key.pem`. Keep `lan-key.pem` private and do not commit it.
+
+`mkcert -install` creates and trusts a local Root CA on the Docker host. For HTTPS from other devices, copy `rootCA.pem` from:
+
+```bash
+mkcert -CAROOT
+```
+
+Install that `rootCA.pem` in each client's trusted-root store (Firefox may have a separate certificate store). Never copy or distribute `rootCA-key.pem`. See [Caddy-Proxy/README.md](Caddy-Proxy/README.md) for client-specific trust and verification steps.
+
+### 5. Configure Timezone (Optional)
 
 Edit `docker-compose.yml` and update the timezone:
 
@@ -129,18 +161,21 @@ Edit `docker-compose.yml` and update the timezone:
 sed -i 's/Asia\\/Dhaka/Your\\/Timezone/g' docker-compose.yml
 ```
 
-### 4. Start Services
+### 6. Start Pi-hole and Caddy
 
 ```bash
 docker compose up -d --build
+docker compose -f Caddy-Proxy/docker-compose.yml up -d
 ```
 
 The `--build` option builds the combined Pi-hole/Unbound image from the repository's `Dockerfile`. Unbound forwards DNS over TLS to Cloudflare and Quad9; it does not perform root-server recursion. The network-facing DNS service still listens on port 53, while encrypted upstream connections use port 853. Ensure your network allows outbound TCP port 853.
 
-### 5. Verify Services
+### 7. Verify Services
 
 ```bash
 docker compose ps
+docker compose -f Caddy-Proxy/docker-compose.yml ps
+docker network inspect caddy-proxy
 ```
 
 Expected output:
@@ -151,7 +186,7 @@ pibound    Up        0.0.0.0:53->53/tcp, 0.0.0.0:53->53/udp, 0.0.0.0:8080->80/tc
 caddy-pb   Up        0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp
 ```
 
-### 6. Access the Dashboard
+### 8. Access the Dashboard
 
 Find your Raspberry Pi's IP:
 
@@ -232,24 +267,25 @@ Use [IANA Timezone Database](https://en.wikipedia.org/wiki/List_of_tz_database_t
 
 ### Caddy Configuration
 
-The `Caddyfile` is pre-configured to provide HTTPS access to Pi-hole:
+The centralized Caddy instance in `Caddy-Proxy/` provides HTTPS access to Pi-hole. Its `Caddyfile` uses the mkcert certificate mounted from `Caddy-Proxy/certs`:
 
 ```caddy
-homelab.local {
-    tls internal
-    reverse_proxy pihole:80
+homelab.local, 192.168.1.101 {
+    tls /certs/lan.pem /certs/lan-key.pem
     redir / /admin/
+    reverse_proxy pibound:80
 }
 ```
 
 **What this does:**
 
 - Creates HTTPS endpoint at `https://homelab.local`
-- Uses internal TLS certificates (no manual cert management)
+- Uses a mkcert leaf certificate trusted through the local mkcert Root CA
 - Proxies traffic to Pi-hole web interface
 - Automatically redirects root path to `/admin/`
+- Connects to `pibound` over the shared `caddy-proxy`
 
-To use a custom domain, edit `homelab.local` to your domain name in the `Caddyfile`.
+Update `Caddy-Proxy/Caddyfile` and regenerate the certificate whenever the domain or LAN IP changes.
 
 ## Usage
 

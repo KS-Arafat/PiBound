@@ -1,0 +1,16 @@
+{
+    default_sni 192.168.1.101
+}
+
+# Pi-hole
+homelab.local, 192.168.1.101 {
+    tls /certs/lan.pem /certs/lan-key.pem
+    redir / /admin/
+    reverse_proxy pibound:80
+}
+
+# Immich Demo
+# homelab.local:8443, 192.168.1.101:8443 {
+#     tls /certs/lan.pem /certs/lan-key.pem
+#     reverse_proxy immich_server:2283
+# }

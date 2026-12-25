@@ -14,13 +14,8 @@ services:
     volumes:
       - ./pihole/etc-pihole/:/etc/pihole/
       - ./pihole/etc-dnsmasq.d/:/etc/dnsmasq.d/
-
-  caddy:
-    container_name: caddy-pb
-    image: caddy:latest
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-    restart: unless-stopped
+    networks: [default, caddy-proxy]
+networks:
+  caddy-proxy:
+    external: true
+    name: caddy-proxy
